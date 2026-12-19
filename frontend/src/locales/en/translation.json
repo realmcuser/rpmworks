@@ -19,7 +19,9 @@
     "listView": "List view",
     "buildGroup": "Build all",
     "buildGroupTitle": "Build all projects in this group",
-    "viewFullLog": "View full log"
+    "viewFullLog": "View full log",
+    "groupCompleteness": "{{count}} of {{total}} projects passed",
+    "groupBuildSkipped": "Skipped"
   },
   "sidebar": {
     "projects": "Projects",

@@ -19,7 +19,9 @@
     "listView": "Listvy",
     "buildGroup": "Bygg alla",
     "buildGroupTitle": "Bygg alla projekt i denna grupp",
-    "viewFullLog": "Se hela loggen"
+    "viewFullLog": "Se hela loggen",
+    "groupCompleteness": "{{count}} av {{total}} projekt har lyckats",
+    "groupBuildSkipped": "Hoppades över"
   },
   "sidebar": {
     "projects": "Projekt",

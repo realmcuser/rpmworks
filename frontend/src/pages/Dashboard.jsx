@@ -135,6 +135,7 @@ const Dashboard = () => {
   const [buildingIds, setBuildingIds] = useState(new Set());
   const [buildingGroupIds, setBuildingGroupIds] = useState(new Set());
   const [buildError, setBuildError] = useState(null);
+  const [groupSkippedWarnings, setGroupSkippedWarnings] = useState({});
 
   const hasRunning = projects.some(p => p.status === 'running' || p.status === 'pending');
 
@@ -195,11 +196,15 @@ const Dashboard = () => {
   const handleBuildGroup = async (e, groupId, projectIds) => {
     e.stopPropagation();
     setBuildError(null);
+    setGroupSkippedWarnings(prev => { const n = {...prev}; delete n[groupId]; return n; });
     setBuildingGroupIds(prev => new Set(prev).add(groupId));
     try {
-      await startGroupBuild(groupId);
+      const result = await startGroupBuild(groupId);
       const idSet = new Set(projectIds);
       setProjects(prev => prev.map(p => idSet.has(p.id) ? { ...p, status: 'running' } : p));
+      if (result.skipped && result.skipped.length > 0) {
+        setGroupSkippedWarnings(prev => ({ ...prev, [groupId]: result.skipped }));
+      }
     } catch (err) {
       console.error("Failed to start group build:", err);
       setBuildError(t('project.builds.startFailed'));
@@ -338,10 +343,30 @@ const Dashboard = () => {
 
         return (
           <div className="space-y-10">
-            {sections.map((section, idx) => (
+            {sections.map((section, idx) => {
+              const successCount = section.items.filter(p => p.status === 'success').length;
+              const total = section.items.length;
+              const allOk = total > 0 && successCount === total;
+              const anyFailed = section.items.some(p => p.status === 'failed');
+              const skippedWarning = section.groupId ? groupSkippedWarnings[section.groupId] : null;
+
+              return (
               <div key={section.key}>
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-lg font-semibold text-text-muted">{section.title}</h3>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-3">
+                    <h3 className="text-lg font-semibold text-text-muted">{section.title}</h3>
+                    {section.groupId && total > 0 && (
+                      <span className={`text-xs font-mono px-2 py-0.5 rounded-full border ${
+                        allOk
+                          ? 'bg-green-500/10 text-green-400 border-green-500/20'
+                          : anyFailed
+                          ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                          : 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
+                      }`} title={t('dashboard.groupCompleteness', { count: successCount, total })}>
+                        {successCount}/{total} ✓
+                      </span>
+                    )}
+                  </div>
                   {section.groupId && section.items.length > 0 && (
                     <button
                       onClick={(e) => handleBuildGroup(e, section.groupId, section.items.map(p => p.id))}
@@ -358,12 +383,26 @@ const Dashboard = () => {
                     </button>
                   )}
                 </div>
+                {skippedWarning && (
+                  <div className="mb-3 flex items-start gap-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-400 text-sm">
+                    <span className="shrink-0 mt-0.5">⚠</span>
+                    <div>
+                      <span className="font-medium">{t('dashboard.groupBuildSkipped')}:</span>
+                      {' '}{skippedWarning.map(s => `${s.name} (${s.reason})`).join(', ')}
+                      <button
+                        onClick={() => setGroupSkippedWarnings(prev => { const n = {...prev}; delete n[section.groupId]; return n; })}
+                        className="ml-2 opacity-60 hover:opacity-100"
+                      >×</button>
+                    </div>
+                  </div>
+                )}
                 <div className={containerClass}>
                   {section.items.map(renderCard)}
                   {idx === sections.length - 1 && addPlaceholder}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         );
       })()}
