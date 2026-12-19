@@ -1823,17 +1823,23 @@ async def build_project_group(group_id: int, background_tasks: BackgroundTasks, 
     )
 
     results = []
+    skipped = []
     for project in projects:
         if not check_project_access(project, current_user):
+            skipped.append({"project_id": project.id, "name": project.name, "reason": "access denied"})
             continue
         if not project.distributions:
+            skipped.append({"project_id": project.id, "name": project.name, "reason": "no distributions configured"})
             continue
         results.append(_start_build_for_project(project, None, background_tasks, db))
 
     if not results:
-        raise HTTPException(status_code=400, detail="No buildable projects found in this group")
+        detail = "No buildable projects found in this group"
+        if skipped:
+            detail += ": " + "; ".join(f"{s['name']} ({s['reason']})" for s in skipped)
+        raise HTTPException(status_code=400, detail=detail)
 
-    return {"message": "Builds started", "builds": results}
+    return {"message": "Builds started", "builds": results, "skipped": skipped}
 
 
 class ProjectGroupsUpdate(BaseModel):
@@ -1985,17 +1991,32 @@ def _log_tail(log: Optional[str], n: int = 3) -> Optional[str]:
 async def get_projects(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     projects = db.query(models.Project).order_by(models.Project.group_order.asc(), models.Project.id.asc()).all()
 
+    all_project_ids = [p.id for p in projects]
+
+    # Latest build (any status) per project — for last_build timestamp and last_build_id
+    latest_build_map: dict = {}
+    if all_project_ids:
+        subq_latest = (
+            db.query(models.Build.project_id, func.max(models.Build.id).label('max_id'))
+            .filter(models.Build.project_id.in_(all_project_ids))
+            .group_by(models.Build.project_id)
+            .subquery()
+        )
+        for b in db.query(models.Build).join(subq_latest, models.Build.id == subq_latest.c.max_id).all():
+            latest_build_map[b.project_id] = b
+
+    # Latest FAILED build per project — for log_tail on failed projects
     failed_ids = [p.id for p in projects if p.status == 'failed']
-    build_map: dict = {}
+    failed_build_map: dict = {}
     if failed_ids:
-        subq = (
+        subq_failed = (
             db.query(models.Build.project_id, func.max(models.Build.id).label('max_id'))
             .filter(models.Build.project_id.in_(failed_ids), models.Build.status == 'failed')
             .group_by(models.Build.project_id)
             .subquery()
         )
-        for b in db.query(models.Build).join(subq, models.Build.id == subq.c.max_id).all():
-            build_map[b.project_id] = b
+        for b in db.query(models.Build).join(subq_failed, models.Build.id == subq_failed.c.max_id).all():
+            failed_build_map[b.project_id] = b
 
     # Fetch all group memberships in one query
     all_memberships = db.query(models.ProjectGroupMembership).all()
@@ -2006,9 +2027,13 @@ async def get_projects(db: Session = Depends(get_db), current_user: models.User 
     result = []
     for p in projects:
         proj = Project.model_validate(p)
-        if p.id in build_map:
-            proj.log_tail = _log_tail(build_map[p.id].build_log)
-            proj.last_build_id = build_map[p.id].id
+        if p.id in latest_build_map:
+            lb = latest_build_map[p.id]
+            proj.last_build_id = lb.id
+            if lb.started_at:
+                proj.last_build = lb.started_at
+        if p.id in failed_build_map:
+            proj.log_tail = _log_tail(failed_build_map[p.id].build_log)
         proj.group_ids = memberships_by_project.get(p.id, [])
         result.append(proj)
     return result
@@ -2355,12 +2380,27 @@ async def get_project(project_id: int, db: Session = Depends(get_db), current_us
     ).order_by(models.ProjectGroupMembership.group_order).all()
     group_ids = [m.group_id for m in memberships]
 
+    latest_build = (
+        db.query(models.Build)
+        .filter(models.Build.project_id == project_id)
+        .order_by(models.Build.id.desc())
+        .first()
+    )
+    latest_failed_build = (
+        db.query(models.Build)
+        .filter(models.Build.project_id == project_id, models.Build.status == 'failed')
+        .order_by(models.Build.id.desc())
+        .first()
+    )
+
+    last_build_ts = (latest_build.started_at if latest_build and latest_build.started_at else project.last_build)
+
     return ProjectDetail(
         id=project.id,
         name=project.name,
         description=project.description,
         status=project.status,
-        last_build=project.last_build,
+        last_build=last_build_ts,
         created_at=project.created_at,
         max_builds=project.max_builds,
         max_build_minutes=project.max_build_minutes if project.max_build_minutes is not None else 15,
@@ -2373,6 +2413,8 @@ async def get_project(project_id: int, db: Session = Depends(get_db), current_us
         source_config=project.source_config,
         build_config=build_config_data,
         builds=project.builds,
+        last_build_id=latest_build.id if latest_build else None,
+        log_tail=_log_tail(latest_failed_build.build_log) if latest_failed_build else None,
     )
 
 @app.put("/api/projects/{project_id}/source", response_model=SourceConfig)
