@@ -16,11 +16,13 @@ const ProjectCard = ({ name, description, lastBuild, status, logTail, projectId,
         <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
           status === 'success' ? 'bg-green-500/10 text-green-400' :
           status === 'failed' ? 'bg-red-500/10 text-red-400' :
+          status === 'warning' ? 'bg-orange-500/10 text-orange-400' :
           status === 'running' ? 'bg-yellow-500/10 text-yellow-400' :
           'bg-slate-500/10 text-slate-400'
         }`}>
           {status === 'success' ? t('dashboard.buildPassing') :
            status === 'failed' ? t('dashboard.buildFailed') :
+           status === 'warning' ? t('dashboard.buildWarning') :
            status === 'running' ? t('dashboard.building') : t('dashboard.pending')}
         </span>
       </div>
@@ -79,11 +81,13 @@ const ProjectListItem = ({ name, description, lastBuild, status, logTail, projec
             <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
               status === 'success' ? 'bg-green-500/10 text-green-400' :
               status === 'failed' ? 'bg-red-500/10 text-red-400' :
+              status === 'warning' ? 'bg-orange-500/10 text-orange-400' :
               status === 'running' ? 'bg-yellow-500/10 text-yellow-400' :
               'bg-slate-500/10 text-slate-400'
             }`}>
               {status === 'success' ? t('dashboard.buildPassing') :
                status === 'failed' ? t('dashboard.buildFailed') :
+               status === 'warning' ? t('dashboard.buildWarning') :
                status === 'running' ? t('dashboard.building') : t('dashboard.pending')}
             </span>
             <button
@@ -346,8 +350,9 @@ const Dashboard = () => {
             {sections.map((section, idx) => {
               const successCount = section.items.filter(p => p.status === 'success').length;
               const total = section.items.length;
-              const allOk = total > 0 && successCount === total;
               const anyFailed = section.items.some(p => p.status === 'failed');
+              const anyWarning = section.items.some(p => p.status === 'warning');
+              const allOk = total > 0 && successCount === total;
               const skippedWarning = section.groupId ? groupSkippedWarnings[section.groupId] : null;
 
               return (
@@ -361,6 +366,8 @@ const Dashboard = () => {
                           ? 'bg-green-500/10 text-green-400 border-green-500/20'
                           : anyFailed
                           ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                          : anyWarning
+                          ? 'bg-orange-500/10 text-orange-400 border-orange-500/20'
                           : 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
                       }`} title={t('dashboard.groupCompleteness', { count: successCount, total })}>
                         {successCount}/{total} ✓

@@ -17,6 +17,7 @@
     "ungrouped": "Ej grupperade",
     "gridView": "Rutnätsvy",
     "listView": "Listvy",
+    "buildWarning": "Bygge med varning",
     "buildGroup": "Bygg alla",
     "buildGroupTitle": "Bygg alla projekt i denna grupp",
     "viewFullLog": "Se hela loggen",

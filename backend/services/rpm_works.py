@@ -761,6 +761,8 @@ rm -rf %{{buildroot}}
                         )
                         if not connected_post:
                             log_msg(f"WARNING: Could not connect for post-build script: {msg_post}")
+                            new_build.status = "warning"
+                            project.status = "warning"
                         else:
                             rpm_files_str = " ".join([os.path.basename(f) for f in rpm_files])
                             _post_build_env = project.source_config.build_env or {}
@@ -785,7 +787,9 @@ rm -rf %{{buildroot}}
                             if err_post:
                                 log_msg(f"Post-build stderr:\n{err_post}")
                             if code_post != 0:
-                                log_msg(f"WARNING: Post-build script failed (exit code {code_post}) — build result unchanged")
+                                log_msg(f"WARNING: Post-build script failed (exit code {code_post}) — RPM is built but post-build step did not complete")
+                                new_build.status = "warning"
+                                project.status = "warning"
                             else:
                                 log_msg("Post-build script completed successfully.")
                             ssh_post.close()
