@@ -189,7 +189,8 @@ export async function startGroupBuild(groupId) {
   });
 
   if (!response.ok) {
-    throw new Error('Failed to start group build');
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || 'Failed to start group build');
   }
   return response.json();
 }

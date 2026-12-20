@@ -211,7 +211,7 @@ const Dashboard = () => {
       }
     } catch (err) {
       console.error("Failed to start group build:", err);
-      setBuildError(t('project.builds.startFailed'));
+      setBuildError(err.message || t('project.builds.startFailed'));
     } finally {
       setBuildingGroupIds(prev => {
         const next = new Set(prev);

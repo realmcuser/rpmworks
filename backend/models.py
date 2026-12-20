@@ -108,7 +108,7 @@ class Build(Base):
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
     build_number = Column(Integer)
     version = Column(String, nullable=True)
-    status = Column(String, default="pending") # pending, running, success, failed
+    status = Column(String, default="pending") # pending, running, success, failed, warning
     build_log = Column(Text, nullable=True)
     rpm_files = Column(JSON, nullable=True)
     target_distro = Column(String, nullable=True)
@@ -116,6 +116,8 @@ class Build(Base):
     completed_at = Column(String, nullable=True)
     changelog_message = Column(Text, nullable=True)
     build_evr = Column(String, nullable=True)
+    triggered_by = Column(String, nullable=True)  # username or "scheduled"
+    trigger_group_id = Column(Integer, nullable=True)  # group id if started via group build
 
     project = relationship("Project", back_populates="builds")
     deployments = relationship("Deployment", back_populates="build", cascade="all, delete-orphan")

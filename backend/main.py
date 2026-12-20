@@ -38,6 +38,8 @@ with engine.connect() as _conn:
     _conn.execute(text("ALTER TABLE build_configs ADD COLUMN IF NOT EXISTS inject_changelog BOOLEAN DEFAULT FALSE"))
     _conn.execute(text("ALTER TABLE builds ADD COLUMN IF NOT EXISTS changelog_message TEXT"))
     _conn.execute(text("ALTER TABLE builds ADD COLUMN IF NOT EXISTS build_evr VARCHAR"))
+    _conn.execute(text("ALTER TABLE builds ADD COLUMN IF NOT EXISTS triggered_by VARCHAR"))
+    _conn.execute(text("ALTER TABLE builds ADD COLUMN IF NOT EXISTS trigger_group_id INTEGER"))
     _conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS project_group_id INTEGER REFERENCES project_groups(id) ON DELETE SET NULL"))
     _conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS group_order INTEGER NOT NULL DEFAULT 0"))
     _conn.execute(text("ALTER TABLE project_groups ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0"))
@@ -444,6 +446,8 @@ class Build(BaseModel):
     completed_at: Optional[str]
     build_log: Optional[str] = None
     rpm_files: Optional[List[str]] = None
+    triggered_by: Optional[str] = None
+    trigger_group_id: Optional[int] = None
 
     class Config:
         from_attributes = True
@@ -1658,7 +1662,7 @@ def _trigger_cron_build(project_id: int):
         project = db.query(models.Project).filter(models.Project.id == project_id).first()
         if not project or project.status == "running":
             return
-        result = _start_build_core(project, "Scheduled build", db)
+        result = _start_build_core(project, "Scheduled build", db, triggered_by="scheduled")
         if result is None:
             return
         build_ids, build_number, previous_status = result
@@ -1708,7 +1712,7 @@ async def _cron_scheduler_loop():
             db.close()
 
 
-def _start_build_core(project: models.Project, changelog_message: Optional[str], db: Session):
+def _start_build_core(project: models.Project, changelog_message: Optional[str], db: Session, triggered_by: Optional[str] = None, trigger_group_id: Optional[int] = None):
     """Create Build records and update project status. Returns (build_ids, build_number, previous_status) or None on error."""
     target_distros = [d.id for d in project.distributions]
     if not target_distros:
@@ -1770,7 +1774,9 @@ def _start_build_core(project: models.Project, changelog_message: Optional[str],
             target_distro=distro_id,
             status="pending",
             started_at=started_at,
-            changelog_message=changelog_message or None
+            changelog_message=changelog_message or None,
+            triggered_by=triggered_by,
+            trigger_group_id=trigger_group_id,
         )
         db.add(new_build)
         db.commit()
@@ -1785,9 +1791,9 @@ def _start_build_core(project: models.Project, changelog_message: Optional[str],
     return build_ids, build_number, previous_status
 
 
-def _start_build_for_project(project: models.Project, changelog_message: Optional[str], background_tasks: BackgroundTasks, db: Session):
+def _start_build_for_project(project: models.Project, changelog_message: Optional[str], background_tasks: BackgroundTasks, db: Session, triggered_by: Optional[str] = None, trigger_group_id: Optional[int] = None):
     """Core build-starting logic, shared between single-project and build-group endpoints."""
-    result = _start_build_core(project, changelog_message, db)
+    result = _start_build_core(project, changelog_message, db, triggered_by=triggered_by, trigger_group_id=trigger_group_id)
     if result is None:
         raise HTTPException(status_code=400, detail="No target distributions configured for this project")
     build_ids, build_number, previous_status = result
@@ -1804,7 +1810,7 @@ async def start_build(req: BuildRequest, background_tasks: BackgroundTasks, db: 
     if not check_project_access(project, current_user):
         raise HTTPException(status_code=403, detail="Access denied")
 
-    return _start_build_for_project(project, req.changelog_message, background_tasks, db)
+    return _start_build_for_project(project, req.changelog_message, background_tasks, db, triggered_by=current_user.username)
 
 
 @app.post("/api/project-groups/{group_id}/build")
@@ -1831,7 +1837,7 @@ async def build_project_group(group_id: int, background_tasks: BackgroundTasks, 
         if not project.distributions:
             skipped.append({"project_id": project.id, "name": project.name, "reason": "no distributions configured"})
             continue
-        results.append(_start_build_for_project(project, None, background_tasks, db))
+        results.append(_start_build_for_project(project, None, background_tasks, db, triggered_by=current_user.username, trigger_group_id=group_id))
 
     if not results:
         detail = "No buildable projects found in this group"
